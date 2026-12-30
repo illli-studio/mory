@@ -5,7 +5,7 @@ import type { KeySession } from "../mory-key";
 type Payload = Record<string, unknown>;
 
 async function dispatch(action: string, data: Payload, session: KeySession) {
-  if (session.publicAccess && !["stats","list","search","get"].includes(action)) throw Error("Read-only public space");
+  if (session.readOnlyData && !["stats","list","search","get"].includes(action)) throw Error("Read-only public space");
   const { memories } = session;
   if (action === "stats") return { stats: session.stats };
   if (action === "list" || action === "search") {

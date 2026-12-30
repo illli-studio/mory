@@ -63,6 +63,7 @@ function Share({repo}:{repo:string}){
       catch(e){if(!(e instanceof Error && e.name==="AbortError"))setFallback(true);}
     }}>{zh?"分享空间":"Share space"}</button>}
     <CopyButton value={value} label={local?(zh?"复制本机链接":"Copy preview link"):(zh?"复制分享链接":"Copy share link")}/>
+    <button type="button" onClick={()=>{location.hash="edit="+repo}}><KeyRound size={16}/>{zh?"我是作者，获取编辑钥匙":"Get an editor key"}</button>
     {local&&<CopyButton value={repo} label={zh?"复制公开钥匙":"Copy public key"}/>}
   </>;
 }
@@ -121,8 +122,8 @@ function EditTools({session,page,onPublish}:{session:KeySession;page:KeySession[
   }
   return <>
     <textarea rows={3} placeholder={t("告诉 AI 你想改什么…","Describe a change…")} value={idea} onChange={e=>setIdea(e.target.value)}/>
-    <AiBrief repo={session.repo} idea={idea}/>
-    <p>{t("AI 推送后，空间会自动更新。若 AI 无法访问仓库，可下载项目交给它修改。","Updates load after a push. If your AI lacks GitHub access, give it the current page and publish its changes here.")}</p>
+    <AiBrief repo={session.repo} idea={idea} share={session.publicEditor}/>
+    <small>{session.publicEditor?t("包含公开链接，不含编辑钥匙。","Includes the public link, never the editor key."):t("包含仓库地址，不含私人钥匙。","Includes the repository address, never your key.")} {t("若 AI 无权访问，请通过文件修改。","Use a file if the AI lacks access.")}</small>
     <details className="key-upload">
       <summary>{t("通过文件修改","Edit via file")}</summary>
       <div className="upload-body">
@@ -141,7 +142,7 @@ function EditTools({session,page,onPublish}:{session:KeySession;page:KeySession[
           {file&&<button type="button" className="remove-file" aria-label={t("移除文件","Remove file")} disabled={busy} onClick={()=>{setFile(undefined);setError("")}}><X size={17}/></button>}
         </div>
         {error&&<p role="alert">{error}</p>}
-        <small>{t("保留版本注释。新代码能读写记忆，请只发布可信文件。","Keep the revision comment. Only publish trusted code, as it can read and edit memories.")}</small>
+        <small>{session.publicEditor?t("保留版本注释。更新将对所有访客可见。","Keep the version comment. Updates are public."):t("保留版本注释。新代码能读写记忆，请只发布可信文件。","Keep the revision comment. Only publish trusted code, as it can read and edit memories.")}</small>
         <button className="key-primary" disabled={busy||!file} onClick={publish}>{busy?t("正在发布…","Publishing…"):t("发布到当前仓库","Publish to this repository")}</button>
       </div>
     </details>
@@ -164,6 +165,7 @@ function KeyDesktop({session,leave}:{session:KeySession;leave:()=>void}) {
   const dirty=useRef(false);
   const pending=useRef<typeof page | null>(null);
   const busy=useRef(false);
+  const lastCheck=useRef(Date.now());
   function exit(){
     if (dirty.current && !confirm(zh?"放弃未保存的修改？":"Discard unsaved changes?")) return;
     session.close();
@@ -172,6 +174,7 @@ function KeyDesktop({session,leave}:{session:KeySession;leave:()=>void}) {
   async function check(){
     if(busy.current)return;
     busy.current=true;
+    lastCheck.current=Date.now();
     try {
       const next=await session.refresh();
       pending.current=next.sha===page.sha?null:next;
@@ -181,8 +184,15 @@ function KeyDesktop({session,leave}:{session:KeySession;leave:()=>void}) {
     finally {busy.current=false;}
   }
   useEffect(()=>{
-    const tick=()=>{if(!document.hidden && navigator.onLine && !session.publicAccess)void check();};
-    const timer=setInterval(()=>{if(!document.hidden && navigator.onLine)void check();},session.publicAccess?300000:30000);
+    const tick=()=>{
+      const now=Date.now();
+      if(document.hidden||!navigator.onLine||busy.current)return;
+      const interval=session.publicAccess?300000:90000;
+      if(session.retryAt>lastCheck.current){
+        if(now>=session.retryAt)void check();
+      }else if(now-lastCheck.current>=interval)void check();
+    };
+    const timer=setInterval(tick,15000);
     document.addEventListener("visibilitychange",tick);
     window.addEventListener("online",tick);
     return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",tick);window.removeEventListener("online",tick);};
@@ -198,6 +208,7 @@ function KeyDesktop({session,leave}:{session:KeySession;leave:()=>void}) {
       <aside className="space-settings-drawer key-tools" role="dialog">
         <div className="key-line"><strong>{session.publicAccess?(zh?"分享空间":"Share space"):session.repo}</strong><div className="key-controls"><ThemeToggle/><button aria-label="Close settings" onClick={()=>setOpen(false)}><X size={18}/></button></div></div>
         {session.publicAccess?<Share repo={session.repo}/>:<>
+        {session.publicEditor&&<><small>{zh?"作者模式 · 公开展示":"Editor · Public showcase"}</small><CopyButton value={publicLink(session.repo)} label={zh?"复制分享链接":"Copy public link"}/></>}
         <h2>{zh?"让 AI 修改空间":"Edit with AI"}</h2>
         <EditTools session={session} page={page} onPublish={next=>{
           if(dirty.current){pending.current=next;setStatus(zh?"保存草稿后更新":"Update after saving");}
@@ -213,6 +224,7 @@ function KeyDesktop({session,leave}:{session:KeySession;leave:()=>void}) {
 }
 
 const errors:Record<string,[string,string]>={
+  editor:["请使用具有该公开仓库写入权限的作者账号授权。","Use an account with push access to this public repository."],
   auth:["授权未完成，请确认已为这个仓库安装 GitHub App，再重新连接。","Grant repository access to the GitHub App and reconnect."],
   format:["请检查仓库名和钥匙格式。制钥匙需要 GitHub 细粒度令牌。","Check the key or repository. Use a fine-grained GitHub token."],
   private:["请使用专属的 GitHub 私有仓库。","Use a dedicated private GitHub repository."],
@@ -234,7 +246,8 @@ export function KeyHome(){
   const [privateSetup,setPrivateSetup]=useState(true);
   const [manual,setManual]=useState(false);
   const [app,setApp]=useState<AppConfig|null>(null);
-  const preset=repository(location.hash.match(/^#create=(.+)$/)?.[1]||"");
+  const preset=repository(location.hash.match(/^#(?:create|edit)=(.+)$/)?.[1]||"");
+  const editorSetup=!!preset&&location.hash.startsWith("#edit=");
   const [mode,setMode]=useState<"enter"|"create"|"make"|"save">(preset?"make":"enter");
   const [idea,setIdea]=useState("");
   const [url,setUrl]=useState(preset);
@@ -248,7 +261,7 @@ export function KeyHome(){
   const restoring=useRef(false);
   const repo=repository(url);
   const make=mode==="make";
-  useEffect(()=>{if(make)void getAppConfig().then(setApp)},[make]);
+  useEffect(()=>{if(make&&!editorSetup)void getAppConfig().then(setApp)},[make,editorSetup]);
   function go(next:typeof mode){
     prepared.current?.connection.close();
     prepared.current=null;
@@ -273,7 +286,7 @@ export function KeyHome(){
     setBusy(true);setError("");
     try{
       if(make && privateSetup && encrypt && password.length<10)throw Error("password");
-      const value=make?(privateSetup?makeKey(repo,input.trim()):repo):await unlock(normalizeEntry(input),password);
+      const value=make?(privateSetup?makeKey(repo,input.trim(),editorSetup):repo):await unlock(normalizeEntry(input),password);
       const output=make&&privateSetup&&encrypt?await protect(value,password):value;
       const connection=await new KeySession(value).open();
       if(make){
@@ -341,7 +354,7 @@ export function KeyHome(){
         <p className="key-tag">{t("一把钥匙，回到你的空间。","One key to your personal space.")}</p>
       </>:<>
         <button className="key-back" disabled={busy} onClick={()=>go("enter")}><ArrowLeft size={16}/> Mory</button>
-        <h1>{mode==="create"?t("创建你的空间","Create your space"):make?t("获取空间钥匙","Get your space key"):t("保存你的钥匙","Save your key")}</h1>
+        <h1>{mode==="create"?t("创建你的空间","Create your space"):make?(editorSetup?t("获取编辑钥匙","Get your editor key"):t("获取空间钥匙","Get your space key")):t("保存你的钥匙","Save your key")}</h1>
       </>}
       {mode==="create"?<>
         <div className="key-choice">
@@ -372,6 +385,7 @@ export function KeyHome(){
             <button type="button" aria-pressed={privateSetup} onClick={()=>{setPrivateSetup(true);setError("")}}>{t("私有","Private")}</button>
             <button type="button" aria-pressed={!privateSetup} onClick={()=>{setPrivateSetup(false);setKey("");setError("")}}>{t("公开","Public")}</button>
           </div>}
+          {editorSetup&&<p>{t("作者用这把钥匙发布更新。访客只需分享链接，不能修改内容。","Keep this key for publishing. Visitors only need the read-only share link.")}</p>}
           {privateSetup&&repo&&<>
             {app && !manual && <>
               <button type="button" className="key-primary" onClick={()=>authorize(repo,app).catch(()=>setError(errors.auth[zh?0:1]))}>{t("使用 GitHub 授权进入","Continue with GitHub")} <ArrowRight size={16}/></button>
@@ -385,10 +399,10 @@ export function KeyHome(){
                 <small>{t("不要选 All repositories。已预填 Contents 读写权限。","Avoid All repositories. Contents read/write is prefilled.")}</small>
               </div>
               <a className="github-go" target="_blank" rel="noreferrer" href={"https://github.com/settings/personal-access-tokens/new?name=Mory-"+encodeURIComponent(repo.split("/")[1])+"&contents=write&target_name="+encodeURIComponent(repo.split("/")[0])}>{t("打开 GitHub","Open GitHub")} ↗</a>
-              <label className="key-encryption">
+              {!editorSetup&&<label className="key-encryption">
                 <input type="checkbox" checked={encrypt} disabled={busy} onChange={e=>{setEncrypt(e.target.checked);setPassword("");setError("");}}/>
                 {t("加密私人钥匙","Encrypt private key")}
-              </label>
+              </label>}
               {encrypt?<label className="paste-grant">{t("设置钥匙密码","Set a key password")}
                 <input type="password" aria-label="New key password" autoComplete="new-password" minLength={10} required disabled={busy} value={password} onChange={e=>{setPassword(e.target.value);setError("");}} placeholder={t("至少 10 个字符，请牢记","At least 10 characters")}/>
                 <small>{t("私人网址和钥匙文件都需要密码解锁。密码无法找回。","Your private URL and file require this password. It cannot be recovered.")}</small>
@@ -402,6 +416,7 @@ export function KeyHome(){
               {key&&<button className="key-primary" disabled={busy}>{t("连接","Connect")}</button>}
             </>}
           </>}
+          {!privateSetup&&repo&&<button type="button" onClick={()=>{location.hash="edit="+repo}}><KeyRound size={16}/>{t("获取编辑钥匙","Get an editor key")}</button>}
           {!privateSetup&&<button className="key-primary" disabled={!repo||busy}>{t("获取公开链接","Get public link")}</button>}
         </>}
         {!make&&<div className="key-input">

@@ -59,6 +59,8 @@ it("keeps the brief short and excludes query strings and secrets from the guide 
       expect(prompt).toContain("my diary");
       expect(prompt).not.toMatch(/secret|code=|mory.ready|space.html|SDK/);
     }
+    expect(spacePrompt("sample/demo","edit",true,true)).toContain("/preview/#s=sample/demo");
+    expect(spacePrompt("sample/demo","edit",true)).toContain("https://github.com/sample/demo");
     expect(spacePrompt("","demo",true)).toContain("私有空间");
     expect(spacePrompt("","demo",true,true)).toContain("公开展示");
   }finally{history.replaceState(null,"","/");}

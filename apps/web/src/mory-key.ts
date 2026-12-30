@@ -1,6 +1,6 @@
 import { SYNC_SCHEMA_VERSION, computeStats, createMemory, type CreateMemoryInput, type MemoryObject } from "@mory/memory-core";
 import { defaultSyncEnvelope } from "./github-sync";
-import { allowed, encode, entry, manifest, revision, type Files, type Page } from "./project";
+import { allowed, encode, entry, manifest, revision, type Entry, type Files, type Page } from "./project";
 import { MissingAsset, renderProject } from "./project-runtime";
 import { repository } from "./space";
 
@@ -16,17 +16,17 @@ function decode(value: string) {
   for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
   return bytes;
 }
-export function makeKey(repo: string, token: string) {
+export function makeKey(repo: string, token: string, publicEditor=false) {
   if (!repo || repository(repo)!==repo || !/^github_pat_[A-Za-z0-9_]{30,180}$/.test(token)) throw Error("format");
-  return "m1." + repo + ":" + token.slice(TOKEN_PREFIX.length);
+  return (publicEditor?"mp1.":"m1.") + repo + ":" + token.slice(TOKEN_PREFIX.length);
 }
 function parse(value: string) {
-  if (value && repository(value)===value) return {repo:value,token:""};
-  const parts = /^m1\.([\w.-]+\/[\w.-]+):([\w]+)$/.exec(value);
+  if (value && repository(value)===value) return {repo:value,token:"",publicEditor:false};
+  const parts = /^mp?1\.([\w.-]+\/[\w.-]+):([\w]+)$/.exec(value);
   if (!parts) throw Error("format");
   const token = TOKEN_PREFIX + parts[2];
   makeKey(parts[1],token);
-  return { repo:parts[1], token };
+  return { repo:parts[1], token, publicEditor:value.startsWith("mp1.") };
 }
 async function derive(password: string, salt: Uint8Array<ArrayBuffer>) {
   const source = await crypto.subtle.importKey("raw",utf8.encode(password),"PBKDF2",false,["deriveKey"]);
@@ -63,13 +63,20 @@ export class RateLimited extends Error {
 export class KeySession {
   readonly repo: string;
   readonly #token: string;
+  readonly publicEditor:boolean;
+  #resumeAt=0;
+  #treeCache?:{path:string;etag:string;tree:{sha:string;tree:Entry[];truncated?:boolean}};
+  #loadedTree="";
+  get retryAt(){return this.#resumeAt}
+  get readOnlyData(){return this.publicAccess||this.publicEditor}
   #snapshot: Snapshot = {memories:[], tombstones:[]};
   #queue: Promise<unknown> = Promise.resolve();
   #closed = false;
   #abort = new AbortController();
   page!: Page;
   constructor(value: string, appToken?:string) {
-    const {repo,token}=parse(value);
+    const {repo,token,publicEditor}=parse(value);
+    this.publicEditor=publicEditor;
     this.repo=repo;
     if(appToken && (token || !/^ghu_[a-zA-Z0-9_]+$/.test(appToken))) throw Error("auth");
     this.#token=appToken||token;
@@ -82,28 +89,36 @@ export class KeySession {
   async #request(path: string, body?: object, method=body?"PUT":"GET") {
     if (this.#closed) throw Error("closed");
     if (body && this.publicAccess) throw Error("Read-only public space");
+    if(Date.now()<this.#resumeAt)throw new RateLimited(this.#resumeAt);
+    const conditional=path.startsWith("/git/trees/")&&!body&&path==="/git/trees/"+this.#branch+"?recursive=1";
+    const cached=conditional&&this.#treeCache?.path===path?this.#treeCache:undefined;
     const controller = new AbortController();
     const cancel = () => controller.abort();
     this.#abort.signal.addEventListener("abort",cancel);
     const timeout=setTimeout(cancel,90000);
     try {
       const response = await fetch("https://api.github.com/repos/"+this.repo+path,{
-        headers:{...(this.publicAccess?{}:{Authorization:"Bearer "+this.#token}),Accept:"application/vnd.github+json",...(body?{"Content-Type":"application/json"}:{})},
+        headers:{...(cached?.etag?{"If-None-Match":cached.etag}:{}),...(this.publicAccess?{}:{Authorization:"Bearer "+this.#token}),Accept:"application/vnd.github+json",...(body?{"Content-Type":"application/json"}:{})},
         method,body:body?JSON.stringify(body):undefined,
         cache:"no-store",redirect:"error",credentials:"omit",
         signal:controller.signal
       });
+      if(response.status===304 && cached)return cached.tree;
       if (response.status===404 && !body && path) return null;
       if(response.status===403||response.status===429){
         const retry=Number(response.headers.get("retry-after"));
         const reset=Number(response.headers.get("x-ratelimit-reset"))*1000;
         const info=await response.json().catch(()=>null);
         if(response.status===429||response.headers.get("x-ratelimit-remaining")==="0"||retry>0||/rate limit/i.test(info?.message??"")){
-          throw new RateLimited(retry>0?Date.now()+retry*1000:reset);
+          const now=Date.now();
+          this.#resumeAt=Math.max(this.#resumeAt,retry>0?now+retry*1000:reset>now?reset:now+60000);
+          throw new RateLimited(this.#resumeAt);
         }
       }
       if (!response.ok) throw Error("GitHub HTTP "+response.status);
-      return await response.json();
+      const result=await response.json();
+      if(conditional)this.#treeCache={path,etag:response.headers.get("etag")??"",tree:result};
+      return result;
     } finally {
       clearTimeout(timeout);
       this.#abort.signal.removeEventListener("abort",cancel);
@@ -112,7 +127,8 @@ export class KeySession {
   #branch = "";
   async #verifyRepo() {
     const meta=await this.#request("");
-    if (meta.private !== !this.publicAccess || meta.full_name?.toLowerCase()!==this.repo.toLowerCase()) throw Error("private");
+    if (meta.private !== !this.readOnlyData || meta.full_name?.toLowerCase()!==this.repo.toLowerCase()) throw Error("private");
+    if(this.publicEditor && meta.permissions?.push!==true)throw Error("editor");
     this.#branch=meta.default_branch.split("/").map(encodeURIComponent).join("/");
   }
   async #tree(ref:string){
@@ -120,8 +136,7 @@ export class KeySession {
     if(!result)throw Error("page");
     return {base:result.sha as string,versions:manifest(result)};
   }
-  async readPage(): Promise<Page> {
-    const {versions}=await this.#tree(this.#branch);
+  async #readPage(versions:Map<string,string>): Promise<Page> {
     const sha=await revision(versions);
     if(this.page?.sha===sha)return this.page;
     const files:Files=new Map();
@@ -155,16 +170,26 @@ export class KeySession {
     const rows=Array.isArray(raw)?raw:raw.memories;
     if((raw.schemaVersion!==undefined && raw.schemaVersion!==SYNC_SCHEMA_VERSION) || raw.chunked || !Array.isArray(rows) || rows.some(m=>!m?.id || typeof m.payload?.content!=="string" || !Array.isArray(m.tags))
       || (raw.tombstones!==undefined && !Array.isArray(raw.tombstones))) throw Error("schema");
-    return {memories:this.publicAccess ? rows.filter((m:MemoryObject)=>!m.isPrivate) : rows,tombstones:raw.tombstones??[],sha};
+    return {memories:this.readOnlyData ? rows.filter((m:MemoryObject)=>!m.isPrivate) : rows,tombstones:raw.tombstones??[],sha};
   }
   async #load(){
     try{
-      await this.#verifyRepo();
-      const [page,snapshot]=await Promise.all([this.readPage(),this.#read()]);
+      // Refresh a connected space with one conditional tree request.
+      const known=this.#branch;
+      if(!known)await this.#verifyRepo();
+      let tree=await this.#tree(this.#branch);
+      if(known && tree.base && this.#loadedTree===tree.base && this.page)return this.page;
+      if(known){
+        await this.#verifyRepo();
+        if(this.#branch!==known)tree=await this.#tree(this.#branch);
+      }
+      const [page,snapshot]=await Promise.all([this.#readPage(tree.versions),this.#read()]);
       this.#snapshot=snapshot;
+      this.#loadedTree=tree.base;
       return page;
     }catch(error){
       if(!this.publicAccess || !(error instanceof RateLimited))throw error;
+      this.#loadedTree="";
       return this.#publicFiles(error);
     }
   }
@@ -239,11 +264,12 @@ export class KeySession {
       const next=await this.#request("/git/trees",{base_tree:base,tree},"POST");
       const commit=await this.#request("/git/commits",{message:"Update Mory space",tree:next.sha,parents:[head]},"POST");
       await this.#request("/git/refs/heads/"+this.#branch,{sha:commit.sha,force:false},"PATCH");
+      this.#loadedTree="";
       return this.page={html,sha:await revision(versions),versions,files};
     });
   }
   #commit(change:(next:Snapshot)=>void) {
-    if(this.publicAccess) return Promise.reject(Error("Read-only public space"));
+    if(this.readOnlyData) return Promise.reject(Error("Read-only public space"));
     return this.#serial(async()=>{
       await this.#verifyRepo();
       const next=await this.#read();
@@ -253,6 +279,7 @@ export class KeySession {
       const result=await this.#request("/contents/"+MEMORY_PATH,{
         message:"sync: update Mory memories",content:encode(bytes),sha:next.sha
       });
+      this.#loadedTree="";
       this.#snapshot={...next,sha:result.content.sha};
     });
   }

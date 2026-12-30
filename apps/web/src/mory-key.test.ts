@@ -157,3 +157,52 @@ it("does not send private keys to a fallback host or treat permission failures a
   await expect(new KeySession("me/demo").open()).rejects.toThrow("GitHub HTTP 403");
   expect(request).toHaveBeenCalledTimes(2);
 });
+
+it("checks an unchanged private project with one conditional request and backs off on 429",async()=>{
+  let limited=false;
+  const request=vi.fn(async(url:string,init:RequestInit)=>{
+    if(url.endsWith("/one"))return Response.json({private:true,full_name:"me/one",default_branch:"main"});
+    if(url.includes("/git/trees/")){
+      if(limited)return new Response("",{status:429,headers:{"retry-after":"120"}});
+      if(new Headers(init.headers).get("if-none-match")==='"abc"')return new Response(null,{status:304});
+      const tree=fixture("old");
+      tree.headers.set("etag",'"abc"');
+      return tree;
+    }
+    if(url.endsWith("/old"))return blob("old","<html><body>connected</body></html>");
+    return new Response(null,{status:404});
+  });
+  vi.stubGlobal("fetch",request);
+  const session=await new KeySession(key).open();
+  request.mockClear();
+  expect(await session.refresh()).toBe(session.page);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(new Headers(request.mock.calls[0][1].headers).get("if-none-match")).toBe('"abc"');
+  limited=true;
+  await expect(session.refresh()).rejects.toThrow("rateLimit");
+  await expect(session.refresh()).rejects.toThrow("rateLimit");
+  expect(session.retryAt).toBeGreaterThan(Date.now()+100000);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(session.page.html).toContain("connected");
+});
+
+it("requires public repository push access for encrypted editor keys and prohibits memory writes",async()=>{
+  const editor=makeKey("me/one",token,true);
+  const encrypted=await protect(editor,"sample-long-password");
+  const raw=await unlock(encrypted,"sample-long-password");
+  let push=false;
+  vi.stubGlobal("fetch",async(url:string,init:RequestInit)=>{
+    expect(init.method).toBe("GET");
+    if(url.endsWith("/one"))return Response.json({private:false,full_name:"me/one",default_branch:"main",permissions:{push}});
+    if(url.includes("/git/trees/"))return fixture("page");
+    if(url.includes("/git/blobs/"))return blob("page","<html><body>example</body></html>");
+    return new Response(null,{status:404});
+  });
+  await expect(new KeySession(raw).open()).rejects.toThrow("editor");
+  push=true;
+  const session=await new KeySession(raw).open();
+  expect(session.publicEditor).toBe(true);
+  expect(session.readOnlyData).toBe(true);
+  await expect(session.remove("test")).rejects.toThrow("Read-only");
+  await expect(new KeySession(key).open()).rejects.toThrow("private");
+});
