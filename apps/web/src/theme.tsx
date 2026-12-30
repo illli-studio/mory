@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
 export type ThemeId = "default" | "midnight" | "ocean" | "sunset" | "forest" | "lavender" | "graphite" | "rose" | "terminal" | "sand" | "cobalt" | "plum" | "mint" | "copper" | "mono" | "abyss" | "ember" | "aurora" | "violet" | "navy" | "crimson" | "sapphire" | "moss" | "solar" | "ink";
 
@@ -30,14 +30,23 @@ export const themes: Array<{ id: ThemeId; name: string; description: string; swa
   { id: "ink", name: "Ink", description: "Minimal editorial black", swatches: ["#e4e7ec", "#0d0f12", "#1c2026"] },
 ];
 
-type ThemeContextValue = { theme: ThemeId; setTheme: (theme: ThemeId) => void };
+const darkThemes = new Set<ThemeId>([
+  "midnight", "graphite", "terminal", "abyss", "ember", "aurora", "violet",
+  "navy", "crimson", "sapphire", "moss", "solar", "ink"
+]);
+
+type ThemeContextValue = { theme: ThemeId; dark: boolean; setTheme: (theme: ThemeId) => void };
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemeId>(loadTheme);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    root.style.colorScheme = darkThemes.has(theme) ? "dark" : "light";
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) meta.content = getComputedStyle(root).getPropertyValue("--bg").trim();
   }, [theme]);
 
   const setTheme = (next: ThemeId) => {
@@ -45,7 +54,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setThemeState(next);
   };
 
-  const value = useMemo(() => ({ theme, setTheme }), [theme]);
+  const value = useMemo(() => ({ theme, dark: darkThemes.has(theme), setTheme }), [theme]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

@@ -1,12 +1,23 @@
 import {authorize,completeAuthorization,getAppConfig,type AppConfig} from "../github-app";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowLeft, Check, Copy, Download, FileKey2, KeyRound, Settings, X } from "lucide-react";
+import { ArrowRight, ArrowLeft, Check, Copy, Download, FileKey2, KeyRound, Settings, Sun, Moon, X } from "lucide-react";
+import { useTheme } from "../theme";
 import { useLanguage } from "../i18n";
 import { KeySession, makeKey, protect, SESSION_KEY, unlock } from "../mory-key";
 import { exportZip, marker as baseMarker, readUpload, source } from "../project";
 import { repository } from "../space";
 import { SpaceFrame } from "./space-frame";
 import { guideUrl, spacePrompt } from "../space-prompt";
+
+function ThemeToggle(){
+  const {dark,setTheme}=useTheme();
+  const zh=useLanguage().language==="zh";
+  const label=dark?(zh?"切换到浅色":"Switch to light mode"):(zh?"切换到深色":"Switch to dark mode");
+  return <button className="theme-toggle" type="button" aria-label={label} title={label}
+    onClick={()=>setTheme(dark?"default":"terminal")}>
+    {dark?<Sun size={18}/>:<Moon size={18}/>}
+  </button>;
+}
 
 function CopyButton({value,label}:{value:string;label:string}) {
   const [copied,setCopied]=useState("");
@@ -150,7 +161,7 @@ function KeyDesktop({session,leave}:{session:KeySession;leave:()=>void}) {
     {open && <div className="space-settings-layer">
       <button className="space-settings-scrim" aria-label="Close" onClick={()=>setOpen(false)}/>
       <aside className="space-settings-drawer key-tools" role="dialog">
-        <div className="key-line"><strong>{session.publicAccess?(zh?"分享空间":"Share space"):session.repo}</strong><button aria-label="Close settings" onClick={()=>setOpen(false)}><X size={18}/></button></div>
+        <div className="key-line"><strong>{session.publicAccess?(zh?"分享空间":"Share space"):session.repo}</strong><div className="key-controls"><ThemeToggle/><button aria-label="Close settings" onClick={()=>setOpen(false)}><X size={18}/></button></div></div>
         {session.publicAccess?<Share repo={session.repo}/>:<>
         <h2>{zh?"让 AI 修改空间":"Edit with AI"}</h2>
         <EditTools session={session} page={page} onPublish={next=>{
@@ -285,7 +296,7 @@ export function KeyHome(){
   },[]);
   if(session)return <KeyDesktop session={session} leave={()=>{sessionStorage.removeItem(SESSION_KEY);setSession(undefined);go("enter");}}/>;
   return <main className="key-home">
-    <button className="key-lang" onClick={()=>setLanguage(zh?"en":"zh")}>{zh?"English":"中文"}</button>
+    <div className="key-controls key-preferences"><ThemeToggle/><button className="key-lang" onClick={()=>setLanguage(zh?"en":"zh")}>{zh?"English":"中文"}</button></div>
     <section className="key-stack">
       {mode==="enter"?<>
         <h1 className="key-word">mory<span>.</span></h1>

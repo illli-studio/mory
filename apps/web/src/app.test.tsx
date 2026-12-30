@@ -37,3 +37,19 @@ it.each(["mx1.test_case-1", "m1.example/demo:invalid"])("clears private fragment
     history.replaceState(null, "", "/");
   }
 });
+
+it("allows switching away from a saved dark theme and remembers both choices",async()=>{
+  localStorage.setItem("mory.theme","terminal");
+  const view=renderInteractive(<LanguageProvider><ThemeProvider><App /></ThemeProvider></LanguageProvider>);
+  try {
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+    for(const [theme,scheme] of [["default","light"],["terminal","dark"]]){
+      view.click(".theme-toggle");
+      await vi.waitFor(()=>expect(document.documentElement.style.colorScheme).toBe(scheme));
+      expect(localStorage.getItem("mory.theme")).toBe(theme);
+    }
+  } finally {
+    view.cleanup();
+    localStorage.removeItem("mory.theme");
+  }
+});

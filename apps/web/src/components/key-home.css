@@ -22,7 +22,12 @@
 .key-actions label{position:relative}
 .key-actions input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
 .key-actions label:focus-within{outline:2px solid var(--accent)}
-.key-home .key-lang{position:absolute;top:14px;right:24px;color:var(--muted);font-size:13px}
+.key-controls{display:flex;align-items:center;gap:6px}
+.key-preferences{position:absolute;top:14px;right:24px}
+.key-home .key-lang,.key-controls .theme-toggle{color:var(--muted);font-size:13px}
+.key-controls .theme-toggle{width:42px;border-radius:50%}
+.key-controls .theme-toggle:hover{background:var(--surface-muted);color:var(--text)}
+.key-tools .key-line>strong{flex:1;min-width:0}
 .key-back{align-self:flex-start}
 .key-stack .key-error{color:var(--text);border-left:3px solid #c85849;padding-left:12px}
 .space-settings-drawer.key-tools{width:min(410px,100%);padding:22px;overflow:auto}
