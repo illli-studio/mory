@@ -11,12 +11,16 @@
     "api:start": "pnpm --filter @mory/api start",
     "build": "pnpm --filter @mory/memory-core build && pnpm --filter @illli-studio/mory-client-internal build && pnpm --filter @mory/web build",
     "typecheck": "pnpm -r typecheck",
-    "lint": "pnpm -r lint",
-    "test": "node --test tests/*.mjs",
+    "lint": "oxlint apps packages tests --ignore-pattern packages/mory-runtime/client",
+    "lint:types": "pnpm -r typecheck",
+    "test": "node --test tests/*.mjs && pnpm --filter @mory/web test",
     "mory": "pnpm --filter @illli-studio/mory cli"
   },
   "packageManager": "pnpm@11.17.0",
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "oxlint": "^1.16.0"
   }
 }

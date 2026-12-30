@@ -2,7 +2,12 @@ const protocolVersion = "2025-06-18";
 const runtimeVersion = "0.1.14";
 
 async function callApi(baseUrl, token, path, method = "POST", body) {
-  const response = await fetch(baseUrl.replace(/\/$/, "") + path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const init = {
+    method,
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+  };
+  if (body !== undefined && method !== "GET") init.body = JSON.stringify(body);
+  const response = await fetch(baseUrl.replace(/\/$/, "") + path, init);
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || `Mory API error (${response.status})`);
   return result;

@@ -270,15 +270,24 @@ Your second brain grows naturally over time.
 
 # Tech Stack
 
-> Still evolving.
+## Current implementation
 
-- Rust
-- Tauri
-- SQLite
-- PostgreSQL
-- pgvector
-- FastAPI
-- OpenAI Compatible APIs
+- **Runtime:** Node.js ≥ 22 (pnpm workspace)
+- **API:** `node:http` + `node:sqlite` (WAL, FTS5) on `127.0.0.1`
+- **Console:** React 19 + Vite + Tailwind 4
+- **SDK / MCP:** TypeScript client + MCP stdio server (`@illli-studio/mory`)
+- **Optional:** OpenAI-compatible chat + embeddings APIs for extract / semantic rank
+- **Sync:** GitHub / Gitee Contents API (single JSON or chunked manifest)
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full system map.
+
+## Possible future directions
+
+Not in this repository today; listed only as long-term exploration:
+
+- Native desktop shell
+- Local vector index (e.g. sqlite-vec / pgvector)
+- Connector SDKs for OS clipboard, browser, and files
 
 ## Agent memory service
 
@@ -304,7 +313,7 @@ mory export ./mory-export.json
 mory import ./mory-export.json
 ```
 
-The default data directory is `~/.mory` (or the platform equivalent). The website and all local agents use the same SQLite repository. The API stores append-oriented memory records, hash-deduplicates exact repeats, keeps event history, supports BM25/entity search, and uses tombstone deletes.
+The default data directory is `~/.mory` (or the platform equivalent). Local agents use SQLite. The web app uses a separate GitHub repository selected by a space key. The API stores append-oriented memory records, hash-deduplicates exact repeats, keeps event history, supports BM25/entity search, and uses tombstone deletes.
 
 Mory also exposes a generic MCP server over stdio. Add this to an MCP-compatible agent:
 
@@ -321,14 +330,9 @@ Mory also exposes a generic MCP server over stdio. Add this to an MCP-compatible
 
 Available tools are `mory_remember`, `mory_search`, `mory_context`, `mory_get`, `mory_list`, `mory_update`, and `mory_forget`. TypeScript integrations can use `@illli-studio/mory/client`.
 
-The GitHub Sync panel can commit both `mory/mory.sqlite` and a readable `mory/memories.json` snapshot. GitHub is a versioned backup target; the running SQLite file remains the source of truth.
-
 ## Deploy the web app to Cloudflare Pages
 
-The web app can also run as a static GitHub-backed memory viewer/editor. This
-mode does not require `mory start`, Node.js, or a Cloudflare database: the
-browser keeps a local IndexedDB cache and GitHub stores the durable
-`mory/memories.json` snapshot.
+The browser loads spaces and memories directly from GitHub. See [Space setup](docs/SPACE.md) for connection and sharing instructions.
 
 Use these Cloudflare Pages settings:
 
@@ -337,11 +341,7 @@ Build command: pnpm build
 Build output directory: apps/web/dist
 ```
 
-After deployment, open the Memory Sync settings, enter a fine-grained GitHub
-token with Contents read/write access to the selected repository, and choose
-the repository containing the memory file. The token is kept in that browser's
-local storage; it is not part of the deployed site. Never commit a token to
-the repository or expose it in build-time environment variables.
+Use a private connection key for editing or a public repository name for read-only sharing. Never publish a private key.
 
 The local npm package remains the full local-first mode with SQLite, CLI, and
 MCP. Cloudflare Pages is the lightweight web-only mode.

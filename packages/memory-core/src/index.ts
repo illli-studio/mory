@@ -74,6 +74,114 @@ export interface MemoryStats {
   today: number;
 }
 
+/** Canonical database schema version reported by the local API. */
+export const DB_SCHEMA_VERSION = 3;
+/** Version for machine-to-machine export/import envelopes. */
+export const EXPORT_SCHEMA_VERSION = 2;
+/** Version for GitHub/Gitee JSON snapshot envelopes used by web sync. */
+export const SYNC_SCHEMA_VERSION = 2;
+
+/**
+ * Wire shape used by the local API, MCP clients, and import/export.
+ * Keep this aligned with `apps/api/server.mjs`.
+ */
+export interface ApiMemory {
+  id: string;
+  text: string;
+  title: string;
+  kind: string;
+  source: string;
+  tags: string[];
+  metadata: Record<string, unknown>;
+  hash: string;
+  createdAt: string;
+  updatedAt: string;
+  status?: string;
+  confidence?: number;
+  url?: string;
+  isPrivate?: boolean;
+  type?: MemoryType;
+  score?: number;
+  preview?: string;
+  origin?: MemoryOrigin;
+  actor?: MemoryObject["actor"];
+  scope?: Record<string, string>;
+  sourceEventIds?: string[];
+  embedding?: number[];
+}
+
+const memorySources = new Set<MemorySource>(["manual", "clipboard", "browser", "file", "chat", "github"]);
+const memoryTypes = new Set<MemoryType>(["raw", "preview", "snapshot", "relation"]);
+
+function coerceSource(value: unknown): MemorySource {
+  return typeof value === "string" && memorySources.has(value as MemorySource) ? (value as MemorySource) : "manual";
+}
+
+function coerceType(value: unknown): MemoryType {
+  return typeof value === "string" && memoryTypes.has(value as MemoryType) ? (value as MemoryType) : "raw";
+}
+
+function coerceFields(value: unknown): MemoryFields {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const fields: MemoryFields = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry === "string" || typeof entry === "number" || typeof entry === "boolean") {
+      fields[key] = entry;
+    }
+  }
+  return fields;
+}
+
+export function toApiMemory(memory: MemoryObject): ApiMemory {
+  return {
+    id: memory.id,
+    text: memory.payload.content,
+    title: memory.payload.title,
+    kind: memory.kind || "note",
+    source: memory.source,
+    tags: memory.tags,
+    metadata: memory.fields && typeof memory.fields === "object" ? memory.fields : {},
+    hash: memory.contentHash,
+    createdAt: memory.capturedAt,
+    updatedAt: memory.updatedAt || memory.capturedAt,
+    status: "active",
+    confidence: 1,
+    url: memory.payload.url,
+    isPrivate: memory.isPrivate,
+    type: memory.type,
+    score: memory.score,
+    preview: memory.preview || createPreview(memory.payload.content),
+    origin: memory.origin,
+    actor: memory.actor,
+  };
+}
+
+export function fromApiMemory(item: ApiMemory): MemoryObject {
+  const content = item.text ?? "";
+  return {
+    id: item.id,
+    type: coerceType(item.type),
+    source: coerceSource(item.source),
+    capturedAt: item.createdAt,
+    updatedAt: item.updatedAt || item.createdAt,
+    contentHash: item.hash,
+    payload: {
+      title: item.title,
+      content,
+      url: item.url || undefined,
+    },
+    kind: item.kind as MemoryKind,
+    fields: coerceFields(item.metadata),
+    tags: Array.isArray(item.tags) ? item.tags : [],
+    score: typeof item.score === "number" && Number.isFinite(item.score) ? item.score : 50,
+    preview: item.preview || createPreview(content),
+    isPrivate: Boolean(item.isPrivate),
+    schemaVersion: 1,
+    actor: item.actor,
+    origin: item.origin,
+  };
+}
+
 const textEncoder = new TextEncoder();
 
 export async function sha256(text: string): Promise<string> {

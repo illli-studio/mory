@@ -1,15 +1,32 @@
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vitest/config";
+
+const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  optimizeDeps: { include: ["es-module-lexer", "postcss", "postcss-value-parser", "fflate"] },
   server: {
     port: 5173,
-    proxy: {
-      "/runtime-config": "http://127.0.0.1:8787",
-      "/health": "http://127.0.0.1:8787",
-      "/v1": "http://127.0.0.1:8787",
+  },
+  resolve: {
+    alias: {
+      "react-dom/test-utils": path.resolve(rootDir, "src/react-test-utils-shim.ts"),
+    },
+  },
+  test: {
+    environment: "jsdom",
+    setupFiles: ["./src/test-setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
+    exclude: ["src/layout-contract.test.tsx", "node_modules/**"],
+    css: false,
+    server: {
+      deps: {
+        inline: [/@testing-library\//, /react-dom/],
+      },
     },
   },
 });

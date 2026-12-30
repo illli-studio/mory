@@ -12,6 +12,6 @@ await rm(bundle, { recursive: true, force: true });
 await rm(client, { recursive: true, force: true });
 await mkdir(bundle, { recursive: true });
 await cp(join(repoRoot, "packages", "memory-client", "dist"), client, { recursive: true });
-await cp(join(repoRoot, "apps", "api", "server.mjs"), join(bundle, "server.mjs"));
+await cp(join(repoRoot, "apps", "api"), join(bundle, "api"), { recursive: true, filter: (src) => !src.includes("node_modules") && !src.endsWith("data") });
 await cp(join(repoRoot, "apps", "web", "dist"), join(bundle, "web"), { recursive: true });
 console.log("Mory runtime bundle prepared.");

@@ -1,0 +1,51 @@
+.key-home{position:fixed;inset:0;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:75px 22px 88px;background:var(--bg);color:var(--text)}
+.key-stack,.key-tools,.key-stack form{display:flex;flex-direction:column;gap:16px;line-height:1.65;font-size:14px}
+.key-stack{width:min(100%,430px);margin:auto}
+.key-home button,.key-tools button,.key-actions label{display:inline-flex;justify-content:center;align-items:center;gap:8px;min-height:42px;border:none;background:none;cursor:pointer;color:inherit;font-weight:500;font-size:14px}
+.key-home button:hover,.key-tools button:hover,.key-actions label:hover{color:var(--accent)}
+.key-home button:disabled{cursor:default;opacity:.55}
+.key-stack h1,.key-tools h2{font-size:26px;letter-spacing:-.035em;font-weight:600;margin:0}
+.key-stack h1.key-word{font:600 76px/1.15 Georgia,serif;letter-spacing:-.075em;text-align:center;padding-right:6px}
+.key-word span,.key-stack a{color:var(--accent)}
+.key-stack p,.key-tools p,.key-stack small,.key-tools small{color:var(--muted);margin:0}
+.key-stack .key-tag{text-align:center;margin:0 0 16px;font-size:15px}
+.key-stack small,.key-tools small{font-size:13px}
+.key-stack .key-input,.key-stack form>input,.key-stack textarea,.key-tools textarea{border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);padding:14px;width:100%;resize:vertical;line-height:1.6}
+.key-stack .key-input{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 18px;min-height:60px;color:var(--muted)}
+.key-input:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.key-input input{font-size:16px;flex:1;min-width:0;background:none;border:none;outline:0;color:var(--text);padding:5px 0}
+.key-stack button.key-primary,.key-tools button.key-primary,.key-input button{background:var(--text);color:var(--surface);padding:0 16px;border-radius:8px;min-height:44px}
+.key-input button{padding:0;width:44px}
+.key-stack button.key-primary:hover,.key-tools button.key-primary:hover,.key-input button:enabled:hover{background:var(--accent);color:var(--surface)}
+.key-line,.key-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;overflow-wrap:anywhere}
+.key-actions{justify-content:space-evenly}
+.key-actions label{position:relative}
+.key-actions input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.key-actions label:focus-within{outline:2px solid var(--accent)}
+.key-home .key-lang{position:absolute;top:14px;right:24px;color:var(--muted);font-size:13px}
+.key-back{align-self:flex-start}
+.key-stack .key-error{color:var(--text);border-left:3px solid #c85849;padding-left:12px}
+.space-settings-drawer.key-tools{width:min(410px,100%);padding:22px;overflow:auto}
+.key-tools .key-line strong{overflow-wrap:anywhere}
+.key-tools h2{font-size:21px}
+.key-tools button:not(.key-primary){border:1px solid var(--border);border-radius:8px;padding:0 12px}
+.key-tools small:empty{display:none}
+@media(max-width:600px){.key-stack h1.key-word{font-size:64px}.key-stack input,.key-stack textarea,.key-tools textarea{font-size:16px}.key-tools{gap:13px}}
+
+
+.key-upload summary{cursor:pointer;font-weight:600}.key-upload>*{margin:10px 0;max-width:100%}.key-upload button{width:100%}.key-upload button:disabled{opacity:.5;cursor:default}
+
+.key-choice{display:grid;grid-template-columns:1fr 1fr;padding:4px;border-radius:12px;background:var(--surface-muted);border:1px solid var(--border)}
+.key-choice button{border-radius:9px;color:var(--muted)}
+.key-choice button[aria-pressed=true]{color:var(--surface);background:var(--text)}
+.key-line code{overflow-wrap:anywhere}
+.key-stack .github-go{background:var(--text);color:var(--surface);text-decoration:none;text-align:center;border-radius:10px;padding:12px;font-weight:600}
+.paste-grant{display:grid;gap:9px}
+.key-encryption{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.key-encryption input{width:16px;height:16px;accent-color:var(--text)}
+.paste-grant input{font-size:16px;border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:12px;width:100%;color:var(--text)}
+.key-stack details summary{font-size:13px;cursor:pointer;color:var(--muted)}
+.repo-target{overflow-wrap:anywhere;color:var(--accent);font-size:17px}
+.grant-step{border:1px solid var(--border);border-radius:12px;padding:16px;background:var(--surface);display:grid;gap:8px;overflow-wrap:anywhere}
+.grant-step b{color:var(--text);font-weight:600}
+.key-actions button.key-primary{color:var(--text);background:none}
