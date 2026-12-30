@@ -7,7 +7,6 @@ import { exportZip, marker as baseMarker, readUpload, source } from "../project"
 import { repository } from "../space";
 import { SpaceFrame } from "./space-frame";
 import { guideUrl, spacePrompt } from "../space-prompt";
-import "./key-home.css";
 
 function CopyButton({value,label}:{value:string;label:string}) {
   const [copied,setCopied]=useState("");
