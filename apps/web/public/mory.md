@@ -8,14 +8,14 @@
 
 - **新建私有空间 / New private space** — 用已获授权的 GitHub 连接创建专用私有仓库，优先命名 mory，重名时使用新名称。确认仓库为私有，禁止使用公开仓库。推送成功后，回复一个可点击的「打开我的空间」链接，地址为站点地址加 `#create=OWNER/REPO`。用户在 Mory 页面内完成授权。
 - **新建公开展示 / New public showcase** — 创建全新的公开展示仓库。不得更改现有仓库的可见性。仅发布适合公开的代码和资源。界面只读，不写入、不删除、不展示私人数据。推送成功后，回复一个可点击的「查看空间」链接，地址为站点地址加 `#s=OWNER/REPO`。
-- **修改已有空间 / Edit existing space** — 只修改用户指定的仓库，先看默认分支已有的前端文件。保留数据格式、应用标签、记录 ID、其他功能和仓库可见性。推送后回报提交链接，原钥匙继续有效。若没有仓库权限，请用户从空间设置下载项目 ZIP 或入口 HTML 给你。按相同格式返回修改后的完整文件，保留 space.html 末尾的 mory-base 版本注释。ZIP 根目录应直接包含 space.html，不要增加外层目录。
+- **修改已有空间 / Edit existing space** — 只修改用户指定的仓库，先看默认分支已有的前端文件。保留数据格式、应用标签、记录 ID、其他功能和仓库可见性。推送后回报提交链接，原钥匙继续有效。若没有仓库权限，请用户从空间设置下载项目 ZIP 给你。按相同格式返回修改后的完整文件，保留 space.html 末尾的 mory-base 版本注释。ZIP 根目录应直接包含 space.html，不要增加外层目录。
 
 只使用已授权的 GitHub 权限。没有权限创建或推送时明确说明，不要声称已发布。不要索要、读取或输出任何令牌、私人钥匙、真实记忆、环境变量或凭证。不得把它们放进链接、代码、日志和提交。不要强推。不要读取或覆盖 mory/memories.json 及其备份。
 
 ## 前端项目
 
 - 入口为 `mory/space.html`，UTF-8 编码，包含 body 与闭合的 html。可以是单文件，也可以拆分 CSS、JS 和 ES 模块。使用框架时先构建成浏览器能直接运行的静态产物，不要发布 node_modules、依赖安装步骤、开发服务器或后端。
-- 资源放在 mory/ 内，建议用相对路径。例如 style.css、app.js、assets/photo.webp、assets/data.json。支持本地 CSS @import 和 url()、静态 import 和字面量动态 import。使用相对路径加载图片、字体和音视频。静态 JSON、CSV 和 TXT 放在 assets/ 下，用 fetch("./assets/data.json") 读取。不要依赖远程资源、CDN、浏览器存储、跨域请求或外部字体。
+- 资源放在 mory/ 内，建议用相对路径。例如 style.css、app.js、assets/photo.webp、assets/data.json。支持本地 CSS @import 和 url()、静态 import 和字面量动态 import。使用相对路径加载图片、字体和音视频。静态 JSON、CSV 和 TXT 放在 assets/ 下，用 fetch("./assets/data.json") 读取。公开展示中，仅在运行时使用的静态资源请在入口 HTML 通过 link rel=preload 声明，便于匿名访问限流时发现资源。不要依赖远程资源、CDN、浏览器存储、跨域请求或外部字体。
 - 页面运行在隔离 iframe 中。全屏适配手机和桌面，右上角留出 64px 给悬浮设置，不要添加 Mory 工具栏。处理空状态、加载中、网络错误和重试。安全渲染用户文本，删除前确认。
 - 在应用脚本前加载 `<script src="/mory-sdk.js"></script>`。SDK 由宿主提供，无需提交。应用启动先等待 mory.ready()，例如在模块脚本内执行。不要让等待 SDK 的逻辑阻塞 iframe 的 load 事件。
 

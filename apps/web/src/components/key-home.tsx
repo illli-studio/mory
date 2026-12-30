@@ -1,10 +1,10 @@
 import {authorize,completeAuthorization,getAppConfig,type AppConfig} from "../github-app";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowLeft, Check, Copy, Download, FileKey2, KeyRound, Settings, Sun, Moon, X } from "lucide-react";
+import { ArrowRight, ArrowLeft, Check, Copy, Download, FileCheck2, Upload, FileKey2, KeyRound, Settings, Sun, Moon, X } from "lucide-react";
 import { useTheme } from "../theme";
 import { useLanguage } from "../i18n";
-import { KeySession, makeKey, protect, SESSION_KEY, unlock } from "../mory-key";
-import { exportZip, marker as baseMarker, readUpload, source } from "../project";
+import { RateLimited, KeySession, makeKey, protect, SESSION_KEY, unlock } from "../mory-key";
+import { exportZip, readUpload } from "../project";
 import { repository } from "../space";
 import { SpaceFrame } from "./space-frame";
 import { guideUrl, spacePrompt } from "../space-prompt";
@@ -75,6 +75,15 @@ function AiBrief({idea,repo="",share=false}:{idea:string;repo?:string;share?:boo
   </>;
 }
 
+function accessError(error:unknown,zh:boolean){
+  if(error instanceof RateLimited){
+    const time=error.resetAt>Date.now()?new Date(error.resetAt).toLocaleTimeString(zh?"zh-CN":"en",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"";
+    return zh?"GitHub 请求已达上限，请"+(time?time+" 后":"稍后")+"重试。":"GitHub request limit reached. Retry "+(time?"after "+time:"later")+".";
+  }
+  if(error instanceof Error && error.message==="GitHub HTTP 401")return zh?"GitHub 授权已失效，请重新授权。":"GitHub authorization expired. Reconnect your account.";
+  if(error instanceof Error && error.message==="GitHub HTTP 403")return zh?"GitHub 拒绝访问，请检查仓库授权或访问限制。":"GitHub denied access. Check repository permissions or access restrictions.";
+}
+
 function EditTools({session,page,onPublish}:{session:KeySession;page:KeySession["page"];onPublish:(next:KeySession["page"])=>void}) {
   const [idea,setIdea]=useState("");
   const [file,setFile]=useState<File>();
@@ -82,7 +91,18 @@ function EditTools({session,page,onPublish}:{session:KeySession;page:KeySession[
   const [error,setError]=useState("");
   const zh=useLanguage().language==="zh";
   const t=(a:string,b:string)=>zh?a:b;
-  const marker=baseMarker(page.sha);
+  const picker=useRef<HTMLInputElement>(null);
+  const [dragging,setDragging]=useState(false);
+  function choose(files:FileList|null){
+    if(busy||!files?.length)return;
+    const next=files[0];
+    if(files.length!==1||!next.size||!/[.](zip|html)$/i.test(next.name)){
+      setFile(undefined);
+      setError(t("请选择一个非空 ZIP 或 HTML 文件。","Select one non-empty ZIP or HTML file."));
+      return;
+    }
+    setFile(next);setError("");
+  }
   async function publish(){
     if(!file || busy)return;
     setBusy(true);setError("");
@@ -91,6 +111,8 @@ function EditTools({session,page,onPublish}:{session:KeySession;page:KeySession[
       const next=await session.publishProject(files,page.sha);
       onPublish(next);
     } catch(e) {
+      const access=accessError(e,zh);
+      if(access){setError(access);return;}
       const reason=e instanceof Error?e.message:"";
       setError(reason==="stale"||reason.includes("409")||reason.includes("422")?
         t("版本标记缺失或已过期，请下载最新项目后重新修改。","Missing or stale revision. Download the current page and retry."):
@@ -100,15 +122,28 @@ function EditTools({session,page,onPublish}:{session:KeySession;page:KeySession[
   return <>
     <textarea rows={3} placeholder={t("告诉 AI 你想改什么…","Describe a change…")} value={idea} onChange={e=>setIdea(e.target.value)}/>
     <AiBrief repo={session.repo} idea={idea}/>
-    <p>{t("AI 推送后，空间会自动更新。若 AI 无法连接 GitHub，可以把当前页面交给它修改，再用已连接的钥匙发布。","Updates load after a push. If your AI lacks GitHub access, give it the current page and publish its changes here.")}</p>
-    <details className="key-upload"><summary>{t("通过文件修改","Edit via file")}</summary>
-      <button onClick={()=>download("mory.zip",new Uint8Array(exportZip(page)))}>{t("下载项目 ZIP","Download project ZIP")}</button>
-      <button onClick={()=>download("space.html",source(page.files)+"\n"+marker)}>{t("仅下载 space.html","Download current page")}</button>
-      <p>{t("只发布你信任的页面。新代码可以读写你的记忆。","Publish only trusted code. It can read and change your memories.")}</p>
-      <input type="file" accept=".html,.zip,text/html,application/zip" onChange={e=>{setFile(e.target.files?.[0]);setError("");}}/>
-      <button disabled={busy||!file} onClick={publish}>{t("发布到当前仓库","Publish to this repository")}</button>
-      <small>{t("上传 ZIP 或 HTML，保留版本注释。未包含的文件会保留。","Upload ZIP or HTML with the version comment. Omitted files are retained.")}</small>
-      {error&&<p role="alert">{error}</p>}
+    <p>{t("AI 推送后，空间会自动更新。若 AI 无法访问仓库，可下载项目交给它修改。","Updates load after a push. If your AI lacks GitHub access, give it the current page and publish its changes here.")}</p>
+    <details className="key-upload">
+      <summary>{t("通过文件修改","Edit via file")}</summary>
+      <div className="upload-body">
+        <button disabled={busy} onClick={()=>download("mory.zip",new Uint8Array(exportZip(page)))}><Download size={16}/>{t("下载项目 ZIP","Download project ZIP")}</button>
+        <div className="upload-zone" data-drag={dragging} data-selected={!!file}
+          onDragOver={e=>{e.preventDefault();if(!busy)setDragging(true)}}
+          onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDragging(false)}}
+          onDrop={e=>{e.preventDefault();setDragging(false);choose(e.dataTransfer.files)}}>
+          <input ref={picker} hidden type="file" disabled={busy} accept=".html,.zip,text/html,application/zip" onChange={e=>{choose(e.target.files);e.target.value=""}}/>
+          <button type="button" className="pick-project" disabled={busy} onClick={()=>picker.current?.click()}>
+            {file?<FileCheck2 size={21}/>:<Upload size={21}/>}
+            <span>{file?<><strong>{file.name}</strong><small>{file.size<1024?file.size+" B":file.size<1048576?Math.ceil(file.size/1024)+" KB":(file.size/1048576).toFixed(1)+" MB"} · {t("点击更换","Replace")}</small></>:<>
+              <strong>{dragging?t("松开以选择文件","Drop file here"):t("选择文件或拖到这里","Choose or drop a file")}</strong>
+              <small>{t("项目 ZIP 或 HTML 文件","Project ZIP or HTML")}</small></>}</span>
+          </button>
+          {file&&<button type="button" className="remove-file" aria-label={t("移除文件","Remove file")} disabled={busy} onClick={()=>{setFile(undefined);setError("")}}><X size={17}/></button>}
+        </div>
+        {error&&<p role="alert">{error}</p>}
+        <small>{t("保留版本注释。新代码能读写记忆，请只发布可信文件。","Keep the revision comment. Only publish trusted code, as it can read and edit memories.")}</small>
+        <button className="key-primary" disabled={busy||!file} onClick={publish}>{busy?t("正在发布…","Publishing…"):t("发布到当前仓库","Publish to this repository")}</button>
+      </div>
     </details>
   </>;
 }
@@ -142,7 +177,7 @@ function KeyDesktop({session,leave}:{session:KeySession;leave:()=>void}) {
       pending.current=next.sha===page.sha?null:next;
       if(!dirty.current && pending.current){setPage(next);pending.current=null;}
       setStatus(pending.current?(zh?"草稿保存后更新":"Update pending save"):(zh?"已同步":"Synced"));
-    } catch { setStatus(zh?"无法同步，请检查网络和令牌权限":"Sync failed. Check your network and token."); }
+    } catch(e) { setStatus(accessError(e,zh)??(zh?"无法同步，请检查网络和令牌权限":"Sync failed. Check your network and token.")); }
     finally {busy.current=false;}
   }
   useEffect(()=>{
@@ -181,6 +216,7 @@ const errors:Record<string,[string,string]>={
   auth:["授权未完成，请确认已为这个仓库安装 GitHub App，再重新连接。","Grant repository access to the GitHub App and reconnect."],
   format:["请检查仓库名和钥匙格式。制钥匙需要 GitHub 细粒度令牌。","Check the key or repository. Use a fine-grained GitHub token."],
   private:["请使用专属的 GitHub 私有仓库。","Use a dedicated private GitHub repository."],
+  publicMissing:["未找到公开空间，请检查分享链接和仓库可见性。","Public space not found. Check the share link and repository visibility."],
   page:["未找到 mory/space.html。请确认 AI 已推送页面，且令牌有代码读取权限。","Check that mory/space.html was pushed and the token has Contents access."],
   decrypt:["密码不正确或钥匙已损坏。","Incorrect password or damaged key."],
   password:["加密密码至少需要 10 个字符。","Use at least 10 characters."],
@@ -245,9 +281,11 @@ export function KeyHome(){
         setSaved(output);setMode("save");setPassword("");setKey("");
       } else enter(value,connection);
     }catch(e){
-      if(!make) sessionStorage.removeItem(SESSION_KEY);
+      if(!make && !(e instanceof RateLimited)) sessionStorage.removeItem(SESSION_KEY);
+      if(!make && repository(normalizeEntry(input)))setKey(normalizeEntry(input));
       const message=e instanceof Error?e.message:"";
-      if(message==="GitHub HTTP 403"){setError(t("GitHub 暂时拒绝访问。请检查所选仓库和权限，或稍后再试。","GitHub denied access. Check access or retry later."));return;}
+      const access=accessError(e,zh);
+      if(access){setError(access);return;}
       const http=message.match(/^GitHub HTTP \d+$/);
       setError(errors[message]?.[zh?0:1] || (http?message+" · ":"")+t("连接失败，请检查仓库、令牌权限和网络。","Check the repository, token permissions and network."));
     }finally{setBusy(false);}
@@ -273,7 +311,7 @@ export function KeyHome(){
         setUrl(grant.repo);setMode("make");setPrivateSetup(true);
         const connection=await new KeySession(grant.repo,grant.access_token).open();
         enter(JSON.stringify(grant),connection);
-      }).catch(()=>setError(errors.auth[zh?0:1])).finally(()=>setBusy(false));
+      }).catch(e=>setError(accessError(e,zh)??errors.auth[zh?0:1])).finally(()=>setBusy(false));
       return;
     }
     if(location.hash.startsWith("#s=")){
@@ -291,7 +329,7 @@ export function KeyHome(){
         const grant=JSON.parse(value);
         setUrl(grant.repo);setMode("make");
         enter(value,await new KeySession(grant.repo,grant.access_token).open());
-      }).catch(()=>{sessionStorage.removeItem(SESSION_KEY);setError(errors.auth[zh?0:1])}).finally(()=>setBusy(false));
+      }).catch(e=>{if(!(e instanceof RateLimited))sessionStorage.removeItem(SESSION_KEY);setError(accessError(e,zh)??errors.auth[zh?0:1])}).finally(()=>setBusy(false));
     }
   },[]);
   if(session)return <KeyDesktop session={session} leave={()=>{sessionStorage.removeItem(SESSION_KEY);setSession(undefined);go("enter");}}/>;

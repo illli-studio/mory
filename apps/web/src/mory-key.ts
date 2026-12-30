@@ -1,7 +1,7 @@
 import { SYNC_SCHEMA_VERSION, computeStats, createMemory, type CreateMemoryInput, type MemoryObject } from "@mory/memory-core";
 import { defaultSyncEnvelope } from "./github-sync";
 import { allowed, encode, entry, manifest, revision, type Files, type Page } from "./project";
-import { renderProject } from "./project-runtime";
+import { MissingAsset, renderProject } from "./project-runtime";
 import { repository } from "./space";
 
 const utf8 = new TextEncoder();
@@ -56,6 +56,10 @@ export async function unlock(value: string, password: string) {
 }
 
 type Snapshot = { memories: MemoryObject[]; tombstones: string[]; sha?: string };
+export class RateLimited extends Error {
+  constructor(readonly resetAt:number){super("rateLimit")}
+}
+
 export class KeySession {
   readonly repo: string;
   readonly #token: string;
@@ -90,6 +94,14 @@ export class KeySession {
         signal:controller.signal
       });
       if (response.status===404 && !body && path) return null;
+      if(response.status===403||response.status===429){
+        const retry=Number(response.headers.get("retry-after"));
+        const reset=Number(response.headers.get("x-ratelimit-reset"))*1000;
+        const info=await response.json().catch(()=>null);
+        if(response.status===429||response.headers.get("x-ratelimit-remaining")==="0"||retry>0||/rate limit/i.test(info?.message??"")){
+          throw new RateLimited(retry>0?Date.now()+retry*1000:reset);
+        }
+      }
       if (!response.ok) throw Error("GitHub HTTP "+response.status);
       return await response.json();
     } finally {
@@ -136,17 +148,62 @@ export class KeySession {
     if(!file.sha)throw Error("schema");
     const content=file.content || (await this.#request("/git/blobs/"+file.sha))?.content;
     if(!content)throw Error("schema");
-    const raw=JSON.parse(text.decode(decode(content)));
+    return this.#snapshotFromJson(text.decode(decode(content)),file.sha);
+  }
+  #snapshotFromJson(json:string,sha:string):Snapshot {
+    const raw=JSON.parse(json);
     const rows=Array.isArray(raw)?raw:raw.memories;
     if((raw.schemaVersion!==undefined && raw.schemaVersion!==SYNC_SCHEMA_VERSION) || raw.chunked || !Array.isArray(rows) || rows.some(m=>!m?.id || typeof m.payload?.content!=="string" || !Array.isArray(m.tags))
       || (raw.tombstones!==undefined && !Array.isArray(raw.tombstones))) throw Error("schema");
-    return {memories:this.publicAccess ? rows.filter((m:MemoryObject)=>!m.isPrivate) : rows,tombstones:raw.tombstones??[],sha:file.sha};
+    return {memories:this.publicAccess ? rows.filter((m:MemoryObject)=>!m.isPrivate) : rows,tombstones:raw.tombstones??[],sha};
   }
+  async #load(){
+    try{
+      await this.#verifyRepo();
+      const [page,snapshot]=await Promise.all([this.readPage(),this.#read()]);
+      this.#snapshot=snapshot;
+      return page;
+    }catch(error){
+      if(!this.publicAccess || !(error instanceof RateLimited))throw error;
+      return this.#publicFiles(error);
+    }
+  }
+
+  // Only follow static dependencies of public spaces. Never send a key to the file host.
+  async #publicFiles(limit:RateLimited):Promise<Page>{
+    if(!this.publicAccess)throw limit;
+    const get=async(path:string)=>{
+      const response=await fetch("https://raw.githubusercontent.com/"+this.repo+"/HEAD/mory/"+path.split("/").map(encodeURIComponent).join("/"),{
+        credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
+        signal:AbortSignal.any([this.#abort.signal,AbortSignal.timeout(30000)])
+      });
+      if(response.status===404)return null;
+      if(!response.ok)throw limit;
+      return new Uint8Array(await response.arrayBuffer());
+    };
+    const files:Files=new Map();
+    const versions=new Map<string,string>();
+    let name=entry;
+    for(;;){
+      if(!allowed(name)||files.has(name))throw Error("asset");
+      const data=await get(name);
+      if(!data)throw Error(name===entry?"publicMissing":"asset");
+      files.set(name,data);
+      versions.set(name,encode(new Uint8Array(await crypto.subtle.digest("SHA-256",data))));
+      try{
+        const html=await renderProject(files,true);
+        const memory=await get("memories.json");
+        this.#snapshot=memory?this.#snapshotFromJson(text.decode(memory),"public"):{memories:[],tombstones:[]};
+        return this.page={html,files,versions,sha:await revision(versions)};
+      }catch(error){
+        if(!(error instanceof MissingAsset))throw error;
+        name=error.path;
+      }
+    }
+  }
+
   async open() {
-    await this.#verifyRepo();
-    const [page, snapshot]=await Promise.all([this.readPage(),this.#read()]);
-    this.page=page;
-    this.#snapshot=snapshot;
+    await this.#load();
     return this;
   }
   #serial<T>(work:()=>Promise<T>) {
@@ -154,13 +211,7 @@ export class KeySession {
     this.#queue=op.catch(()=>{});
     return op;
   }
-  refresh() {
-    return this.#serial(async()=> {
-      await this.#verifyRepo();
-      this.#snapshot=await this.#read();
-      return this.readPage();
-    });
-  }
+  refresh() { return this.#serial(()=>this.#load()); }
   publishPage(html:string,sha:string){
     return this.publishProject(new Map([[entry,utf8.encode(html)]]),sha);
   }

@@ -36,9 +36,13 @@ function installAssets(urls:Record<string,string>){
   }
 }
 
-export async function renderProject(files:Files){
+export class MissingAsset extends Error {
+  constructor(readonly path:string){super("asset")}
+}
+
+export async function renderProject(files:Files,discover=false){
   const html=source(files);
-  if(files.size===1)return html;
+  if(!discover&&files.size===1)return html;
   await init;
   const doc=document.implementation.createHTMLDocument("");
   doc.documentElement.innerHTML=html;
@@ -53,7 +57,7 @@ export async function renderProject(files:Files){
   const pending=new Set<string>();
   const bytes=(name:string)=>{
     const value=files.get(name);
-    if(!value)throw Error("asset");
+    if(!value)throw new MissingAsset(name);
     return value;
   };
   function asset(ref:string,from:string){

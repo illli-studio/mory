@@ -38,7 +38,22 @@
 @media(max-width:600px){.key-stack h1.key-word{font-size:64px}.key-stack input,.key-stack textarea,.key-tools textarea{font-size:16px}.key-tools{gap:13px}}
 
 
-.key-upload summary{cursor:pointer;font-weight:600}.key-upload>*{margin:10px 0;max-width:100%}.key-upload button{width:100%}.key-upload button:disabled{opacity:.5;cursor:default}
+.key-upload summary{cursor:pointer;font-weight:600;padding:4px 0}
+.upload-body{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:12px}
+.upload-zone{display:flex;align-items:center;min-width:0;border:1px dashed var(--muted);border-radius:12px;background:var(--surface-muted)}
+.upload-zone:hover,.upload-zone:focus-within,.upload-zone[data-drag=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface))}
+.upload-zone[data-selected=true]{border-style:solid;border-color:var(--border);padding-right:6px}
+.key-tools .upload-zone button:not(.key-primary){border:0}
+.key-tools .upload-zone .pick-project:not(.key-primary){flex:1;min-width:0;padding:17px 10px;flex-direction:column;color:var(--accent)}
+.upload-zone .pick-project span{min-width:0;max-width:100%}
+.upload-zone strong,.upload-zone small{display:block;overflow-wrap:anywhere}
+.upload-zone strong{font-weight:500;color:var(--text)}
+.key-tools .upload-zone[data-selected=true] .pick-project:not(.key-primary){flex-direction:row;text-align:left;justify-content:flex-start;padding:12px}
+.upload-zone svg{flex:none}
+.upload-zone input[hidden]{display:none}
+.key-tools .upload-body [role=alert]{color:var(--text);font-size:13px;border-left:2px solid #c85849;padding-left:10px}
+.key-tools .upload-body button:disabled{opacity:.48;cursor:default}
+.key-tools .upload-body button.key-primary:disabled{background:var(--surface-muted);color:var(--muted);opacity:1}
 
 .key-choice{display:grid;grid-template-columns:1fr 1fr;padding:4px;border-radius:12px;background:var(--surface-muted);border:1px solid var(--border)}
 .key-choice button{border-radius:9px;color:var(--muted)}

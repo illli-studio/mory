@@ -123,3 +123,37 @@ it("never sends credentials for public spaces, hides private records and denies 
   await expect(space.publishPage(space.page.html,"v1")).rejects.toThrow("Read-only");
   expect(request).toHaveBeenCalledTimes(4);
 });
+
+it("uses anonymous public files on quota exhaustion and resolves nested assets",async()=>{
+  const raw="https://raw.githubusercontent.com/me/demo/HEAD/mory/";
+  const files=new Map([
+    ["space.html",'<html><body><script src="/mory-sdk.js"></script><script src="app.js"></script></body></html>'],
+    ["app.js","window.loaded=true"],
+    ["memories.json",JSON.stringify([{id:"hidden",payload:{content:"test"},tags:[],isPrivate:true}])]
+  ]);
+  vi.stubGlobal("fetch",async(url:string,init:RequestInit)=>{
+    expect(init.credentials).toBe("omit");
+    expect(new Headers(init.headers).has("authorization")).toBe(false);
+    if(url.includes("api.github.com"))return new Response("",{status:403,headers:{"x-ratelimit-remaining":"0"}});
+    expect(url.startsWith(raw)).toBe(true);
+    const body=files.get(url.slice(raw.length));
+    return body?new Response(body):new Response(null,{status:404});
+  });
+  const session=await new KeySession("me/demo").open();
+  expect(session.page.html).toContain("data:text/javascript");
+  expect(session.memories).toEqual([]);
+  const before=session.page.sha;
+  files.set("app.js","window.loaded=false");
+  expect((await session.refresh()).sha).not.toBe(before);
+  await expect(session.remove("hidden")).rejects.toThrow("Read-only");
+});
+
+it("does not send private keys to a fallback host or treat permission failures as rate limits",async()=>{
+  const request=vi.fn(async()=>new Response("",{status:403,headers:{"x-ratelimit-remaining":"0","x-ratelimit-reset":"2000000000"}}));
+  vi.stubGlobal("fetch",request);
+  await expect(new KeySession(key).open()).rejects.toMatchObject({resetAt:2000000000000});
+  expect(request).toHaveBeenCalledTimes(1);
+  request.mockImplementation(async()=>new Response("",{status:403}));
+  await expect(new KeySession("me/demo").open()).rejects.toThrow("GitHub HTTP 403");
+  expect(request).toHaveBeenCalledTimes(2);
+});
